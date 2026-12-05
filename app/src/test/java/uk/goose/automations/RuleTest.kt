@@ -26,4 +26,9 @@ class RuleTest {
         assertTrue(Condition(Match.REGEX,"[0-9]+").accepts("123"))
         assertFalse(Condition(Match.REGEX,"[").accepts("123"))
     }
+    @Test fun invalidZonesAreRejected() {
+        assertTrue(runCatching { Zone(91.0,0.0,200f) }.isFailure)
+        assertTrue(runCatching { Zone(51.5,0.0,0f) }.isFailure)
+        assertTrue(runCatching { Zone(51.5,-0.1,200f) }.isSuccess)
+    }
 }
