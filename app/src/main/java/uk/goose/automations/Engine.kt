@@ -11,7 +11,7 @@ import android.telephony.PhoneNumberUtils
 import android.view.KeyEvent
 import org.json.*
 
-enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL }
+enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL, BATTERY, WIFI, BLUETOOTH, TIME }
 enum class Match { EXACTLY, CONTAINS, STARTS_WITH, ENDS_WITH, REGEX }
 enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE }
 data class Event(val kind: Trigger, val text: String = "", val source: String = "")
@@ -103,6 +103,7 @@ class SmsReceiver: BroadcastReceiver() {
 }
 class ChargeReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context,intent: Intent) {
+        if (MonitorService.running) return
         when(intent.action) {
             Intent.ACTION_POWER_CONNECTED -> Engine.dispatch(context,Event(Trigger.CHARGING))
             Intent.ACTION_POWER_DISCONNECTED -> Engine.dispatch(context,Event(Trigger.UNPLUGGED))
