@@ -10,7 +10,7 @@ object BlockFile {
     const val VERSION = 1
     const val LIBRARY_URL = "https://github.com/Goose73/goose-automations/tree/main/block-library"
     fun export(rules: List<Rule>): String = JSONObject().put("format", FORMAT).put("version", VERSION)
-        .put("automations", JSONArray(rules.map { it.copy(enabled=false,trusted=emptyList(),trustedApps=emptyList()).json() })).toString(2)
+        .put("automations", JSONArray(rules.map { it.copy(enabled=false,trusted=emptyList(),trustedApps=emptyList(),actions=it.actions.map { step -> step.copy(recipient="") }).json() })).toString(2)
 
     fun parse(text: String): List<Rule> {
         require(text.length <= 2_000_000) { "File too large" }
@@ -23,10 +23,11 @@ object BlockFile {
             // Trust, activation and identity can only be assigned locally after import.
             val copy=JSONObject(raw.toString()).put("id",UUID.randomUUID().toString()).put("enabled",false)
                 .put("trusted",JSONArray()).put("trustedApps",JSONArray())
-            val r=Rule.from(copy)
+            val parsed=Rule.from(copy)
+            val r=parsed.copy(actions=parsed.actions.map { it.copy(recipient="") })
             require(r.name.isNotBlank() && r.triggers.isNotEmpty() && r.actions.isNotEmpty()) { "Incomplete automation" }
             require(Trigger.LOCATION !in r.triggers || r.zone!=null) { "Location block needs a zone" }
-            require(r.actions.all { it.kind !in setOf(Action.HOME,Action.BACK,Action.RECENTS) || r.triggers.none { t -> t==Trigger.SMS || t==Trigger.NOTIFICATION } }) { "Navigation requires local triggers" }
+            require(r.actions.all { it.kind !in setOf(Action.HOME,Action.BACK,Action.RECENTS) || r.triggers.none { t -> t in externalTriggers } }) { "Navigation requires local triggers" }
             r
         }
     }
