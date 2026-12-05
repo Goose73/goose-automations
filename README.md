@@ -8,6 +8,7 @@ I started this project because I wanted an Android automation app that I could u
 - SMS triggers require an explicitly trusted phone number. UK numbers are normalised before comparison.
 - Exact, contains, starts with, ends with and regex matching.
 - SMS, notification and charging events; manual action testing.
+- Optional visible monitor for Bluetooth connections, Wi-Fi connectivity, battery percentage changes and time of day. Start this from the app; time checks can be delayed by Android sleep modes.
 - Lock the screen, show a notification, change media volume and play/pause media.
 - Edit, duplicate, enable, disable and delete rules, with local execution history.
 - Import and export JSON. Imported rules are disabled until reviewed.
@@ -30,7 +31,7 @@ The app has no Internet permission, external API, advertising, or hard-coded per
 
 ## Roadmap
 
-- Wi-Fi, Bluetooth, battery thresholds, scheduled times, location and app events.
+- Location, app events, numeric battery thresholds and more reliable scheduled times.
 - App launch and more Android-supported settings and user-permitted interactions.
 - Better condition editor, scheduling and device tests.
 - Optional local Ollama helper to draft rules for review, never required for normal automation.
