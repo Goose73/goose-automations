@@ -10,7 +10,11 @@ import java.util.*
 
 /** Optional, visible monitor for events that need a live receiver. */
 class MonitorService : Service() {
-    companion object { @Volatile var running = false; private set }
+    companion object {
+        @Volatile var running = false; private set
+        @Volatile private var active: MonitorService? = null
+        fun refreshPolling() { active?.let { service -> service.handler.post { service.updatePolling() } } }
+    }
     private val handler = Handler(Looper.getMainLooper())
     private var lastBattery: Int? = null
     private var lastTime = ""
@@ -32,6 +36,12 @@ class MonitorService : Service() {
                 }
                 Intent.ACTION_POWER_CONNECTED -> Engine.dispatch(c,Event(Trigger.CHARGING))
                 Intent.ACTION_POWER_DISCONNECTED -> Engine.dispatch(c,Event(Trigger.UNPLUGGED))
+                Intent.ACTION_TIME_TICK -> {
+                    if(Store.rules(c).any { it.enabled && Trigger.TIME in it.triggers }) {
+                        val time=SimpleDateFormat("HH:mm",Locale.UK).format(Date())
+                        if(lastTime!=time) { lastTime=time; Engine.dispatch(c,Event(Trigger.TIME,time)) }
+                    }
+                }
                 BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val device = if (Build.VERSION.SDK_INT>=33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                     val state=if(i.action==BluetoothDevice.ACTION_ACL_CONNECTED) "CONNECTED" else "DISCONNECTED"
@@ -41,13 +51,11 @@ class MonitorService : Service() {
             }
         }
     }
-    private val clock = object : Runnable {
+    private val appPoll = object : Runnable {
         override fun run() {
-            val time=SimpleDateFormat("HH:mm",Locale.UK).format(Date())
-            if (lastTime!=time) { lastTime=time; Engine.dispatch(this@MonitorService,Event(Trigger.TIME,time)) }
+            if(!Store.rules(this@MonitorService).any { it.enabled && Trigger.APP_OPENED in it.triggers }) return
             val now=System.currentTimeMillis()
-            if(now-lastAppScan>=5000L) {
-                if(Store.rules(this@MonitorService).any { it.enabled && Trigger.APP_OPENED in it.triggers }) {
+            if(now-lastAppScan>=0L) {
                     runCatching {
                         val usage=getSystemService(android.app.usage.UsageStatsManager::class.java)
                         val events=usage.queryEvents(lastAppScan,now)
@@ -60,11 +68,15 @@ class MonitorService : Service() {
                             }
                         }
                     }
-                }
                 lastAppScan=now
             }
-            handler.postDelayed(this,1000L)
+            handler.postDelayed(this,5000L)
         }
+    }
+    private fun updatePolling() {
+        handler.removeCallbacks(appPoll)
+        lastAppScan=System.currentTimeMillis()
+        if(Store.rules(this).any { it.enabled && Trigger.APP_OPENED in it.triggers }) handler.postDelayed(appPoll,5000L)
     }
     private fun wifiCheck() {
         val manager=getSystemService(ConnectivityManager::class.java)
@@ -80,7 +92,8 @@ class MonitorService : Service() {
         val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         startForeground(100,Notification.Builder(this,"monitor").setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle("Goose Automations is monitoring events").setContentText("Tap to manage or stop monitoring").setContentIntent(open).setOngoing(true).build())
         running=true
-        val filter=IntentFilter().apply { addAction(Intent.ACTION_BATTERY_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED) }
+        active=this
+        val filter=IntentFilter().apply { addAction(Intent.ACTION_BATTERY_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_TIME_TICK); addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED) }
         if(Build.VERSION.SDK_INT>=33) registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED) else @Suppress("DEPRECATION") registerReceiver(receiver,filter)
         wifiCheck()
         callback=object: ConnectivityManager.NetworkCallback() {
@@ -89,11 +102,12 @@ class MonitorService : Service() {
             override fun onCapabilitiesChanged(network: Network,capabilities: NetworkCapabilities) { handler.post { wifiCheck() } }
         }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback!!)
-        handler.post(clock)
+        updatePolling()
     }
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int) = START_STICKY
     override fun onDestroy() {
         running=false
+        active=null
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(receiver) }
         callback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
