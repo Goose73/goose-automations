@@ -39,6 +39,10 @@ class MainActivity: Activity() {
         button("+ New automation") { editor(null) }
         button("Set up SMS → lock") { editor(Rule(UUID.randomUUID().toString(),"SMS lock",false,listOf(Trigger.SMS),emptyList(),listOf(Condition(Match.EXACTLY,".")),listOf(Step(Action.LOCK)))) }
         button("Permissions and battery settings") { permissions() }
+        button(if(MonitorService.running) "Stop background monitor" else "Start background monitor") {
+            if(MonitorService.running) stopService(Intent(this,MonitorService::class.java)) else startForegroundService(Intent(this,MonitorService::class.java))
+            android.os.Handler(mainLooper).postDelayed({ home() },500)
+        }
         button("Execution history") { history() }
         button("Import / export") { transfer() }
         val rules=Store.rules(this)
@@ -57,6 +61,7 @@ class MainActivity: Activity() {
         val name=edit("Automation name",old?.name.orEmpty())
         val enabled=Switch(this).apply { text="Enabled"; isChecked=old?.enabled ?: false; root.addView(this) }
         label("Triggers · any selected",20,accent)
+        label("Battery text = percentage; time = HH:mm; Wi-Fi = CONNECTED/DISCONNECTED; Bluetooth = CONNECTED/DISCONNECTED plus device name. These need the background monitor.",13)
         val triggers=Trigger.entries.map { t -> CheckBox(this).apply { text=t.name; isChecked=t in (old?.triggers ?: listOf(Trigger.MANUAL)); root.addView(this) } }
         label("Trusted SMS numbers (required for SMS)")
         val trusted=edit("UK number or +44 number, one per line",old?.trusted?.joinToString("\n").orEmpty())
@@ -105,6 +110,7 @@ class MainActivity: Activity() {
         button("Activate screen lock permission") { startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN,admin).putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,"Allows Goose Automations to lock the screen when a rule matches.")) }
         button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         button("Allow notifications") { if(android.os.Build.VERSION.SDK_INT>=33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),2) }
+        button("Allow Bluetooth events") { if(android.os.Build.VERSION.SDK_INT>=31) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT),3) }
         label("Samsung: Settings → Apps → Goose Automations → Battery → Unrestricted. In Battery → Background usage limits, add this app to Never auto sleeping apps.")
         button("Open app settings") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
         button("Back") { home() }
