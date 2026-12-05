@@ -1,0 +1,82 @@
+package uk.goose.automations
+
+import android.app.*
+import android.bluetooth.BluetoothDevice
+import android.content.*
+import android.net.*
+import android.os.*
+import java.text.SimpleDateFormat
+import java.util.*
+
+/** Optional, visible monitor for events that need a live receiver. */
+class MonitorService : Service() {
+    companion object { @Volatile var running = false; private set }
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastBattery: Int? = null
+    private var lastTime = ""
+    private var lastWifi: Boolean? = null
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level=i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1)
+                    val scale=i.getIntExtra(BatteryManager.EXTRA_SCALE,100)
+                    if (level>=0 && scale>0) {
+                        val percent=level*100/scale
+                        if (lastBattery!=null && lastBattery!=percent) Engine.dispatch(c,Event(Trigger.BATTERY,percent.toString()))
+                        lastBattery=percent
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> Engine.dispatch(c,Event(Trigger.CHARGING))
+                Intent.ACTION_POWER_DISCONNECTED -> Engine.dispatch(c,Event(Trigger.UNPLUGGED))
+                BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    val device = if (Build.VERSION.SDK_INT>=33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    val state=if(i.action==BluetoothDevice.ACTION_ACL_CONNECTED) "CONNECTED" else "DISCONNECTED"
+                    val name = runCatching { device?.name.orEmpty() }.getOrDefault("")
+                    Engine.dispatch(c,Event(Trigger.BLUETOOTH,"$state $name".trim(),name))
+                }
+            }
+        }
+    }
+    private val clock = object : Runnable {
+        override fun run() {
+            val time=SimpleDateFormat("HH:mm",Locale.UK).format(Date())
+            if (lastTime!=time) { lastTime=time; Engine.dispatch(this@MonitorService,Event(Trigger.TIME,time)) }
+            handler.postDelayed(this,1000L)
+        }
+    }
+    private fun wifiCheck() {
+        val manager=getSystemService(ConnectivityManager::class.java)
+        val now=manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true
+        if(lastWifi!=null && lastWifi!=now) Engine.dispatch(this,Event(Trigger.WIFI,if(now) "CONNECTED" else "DISCONNECTED"))
+        lastWifi=now
+    }
+    override fun onBind(intent: Intent?) = null
+    override fun onCreate() {
+        super.onCreate()
+        val manager=getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("monitor","Automation monitor",NotificationManager.IMPORTANCE_LOW))
+        val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
+        startForeground(100,Notification.Builder(this,"monitor").setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle("Goose Automations is monitoring events").setContentText("Tap to manage or stop monitoring").setContentIntent(open).setOngoing(true).build())
+        running=true
+        val filter=IntentFilter().apply { addAction(Intent.ACTION_BATTERY_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED) }
+        if(Build.VERSION.SDK_INT>=33) registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED) else @Suppress("DEPRECATION") registerReceiver(receiver,filter)
+        wifiCheck()
+        callback=object: ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { handler.post { wifiCheck() } }
+            override fun onLost(network: Network) { handler.post { wifiCheck() } }
+            override fun onCapabilitiesChanged(network: Network,capabilities: NetworkCapabilities) { handler.post { wifiCheck() } }
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback!!)
+        handler.post(clock)
+    }
+    override fun onStartCommand(i: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onDestroy() {
+        running=false
+        handler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(receiver) }
+        callback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        super.onDestroy()
+    }
+}
