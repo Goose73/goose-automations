@@ -1,0 +1,10 @@
+{
+  "format":"goose.automations.blocks", "version":1,
+  "automations":[
+    {"name":"Low battery warning", "triggers":["BATTERY"], "conditions":[{"subject":"BATTERY_PERCENT","kind":"EXACTLY","value":"20"},{"subject":"CHARGING","kind":"EXACTLY","value":"false"}], "actions":[{"kind":"NOTIFY","value":"Battery is at 20%. Plug in when possible."}]},
+    {"name":"WhatsApp notification reminder", "triggers":["WHATSAPP_NOTIFICATION"], "conditions":[{"kind":"CONTAINS","value":"meeting"}], "actions":[{"kind":"NOTIFY","value":"Check your WhatsApp message."}]},
+    {"name":"Quiet evening", "triggers":["TIME"], "conditions":[{"kind":"EXACTLY","value":"21:30"}], "actions":[{"kind":"VOLUME","value":"25"},{"kind":"BRIGHTNESS","value":"30"}]},
+    {"name":"Draft a check-in", "triggers":["MANUAL"], "conditions":[], "actions":[{"kind":"DRAFT_WHATSAPP","value":"I'm on my way."}]},
+    {"name":"Network disconnected", "triggers":["NETWORK"], "conditions":[{"kind":"EXACTLY","value":"DISCONNECTED"}], "actions":[{"kind":"NOTIFY","value":"Network disconnected."},{"kind":"OPEN_SETTINGS","value":"WIFI"}]}
+  ]
+}
