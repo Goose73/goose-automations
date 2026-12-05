@@ -14,6 +14,8 @@ class MonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastBattery: Int? = null
     private var lastTime = ""
+    private var lastAppScan = System.currentTimeMillis()
+    private var lastApp = ""
     private var lastWifi: Boolean? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val receiver = object : BroadcastReceiver() {
@@ -43,6 +45,24 @@ class MonitorService : Service() {
         override fun run() {
             val time=SimpleDateFormat("HH:mm",Locale.UK).format(Date())
             if (lastTime!=time) { lastTime=time; Engine.dispatch(this@MonitorService,Event(Trigger.TIME,time)) }
+            val now=System.currentTimeMillis()
+            if(now-lastAppScan>=5000L) {
+                if(Store.rules(this@MonitorService).any { it.enabled && Trigger.APP_OPENED in it.triggers }) {
+                    runCatching {
+                        val usage=getSystemService(android.app.usage.UsageStatsManager::class.java)
+                        val events=usage.queryEvents(lastAppScan,now)
+                        val event=android.app.usage.UsageEvents.Event()
+                        while(events!=null && events.hasNextEvent()) {
+                            events.getNextEvent(event)
+                            if(event.eventType==android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED && event.packageName!=lastApp) {
+                                lastApp=event.packageName
+                                Engine.dispatch(this@MonitorService,Event(Trigger.APP_OPENED,lastApp,lastApp))
+                            }
+                        }
+                    }
+                }
+                lastAppScan=now
+            }
             handler.postDelayed(this,1000L)
         }
     }
