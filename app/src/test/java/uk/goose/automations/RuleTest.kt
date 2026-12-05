@@ -31,4 +31,10 @@ class RuleTest {
         assertTrue(runCatching { Zone(51.5,0.0,0f) }.isFailure)
         assertTrue(runCatching { Zone(51.5,-0.1,200f) }.isSuccess)
     }
+    @Test fun notificationsRequireAnExactTrustedApp() {
+        val r=rule.copy(triggers=listOf(Trigger.NOTIFICATION),trustedApps=listOf("com.example.approved"))
+        assertTrue(r.matches(Event(Trigger.NOTIFICATION,".","com.example.approved")))
+        assertFalse(r.matches(Event(Trigger.NOTIFICATION,".","com.example.approved.fake")))
+        assertFalse(r.copy(trustedApps=emptyList()).matches(Event(Trigger.NOTIFICATION,".","com.example.approved")))
+    }
 }
