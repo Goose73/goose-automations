@@ -128,7 +128,15 @@ class MainActivity: Activity() {
             button("Remove condition",row) { conditions.remove(item); conditionBox.removeView(row) }
         }
         old?.conditions?.forEach(::condition)
-        button("+ Condition") { condition(Condition(Match.EXACTLY,"")) }
+        button("+ Condition block") {
+            val categories=Subject.entries.map { it.category }.distinct()
+            AlertDialog.Builder(this).setTitle("Condition category").setItems(categories.toTypedArray()) { _,i ->
+                val options=Subject.entries.filter { it.category==categories[i] }
+                AlertDialog.Builder(this).setTitle(categories[i]).setItems(options.map { it.name.replace('_',' ') }.toTypedArray()) { _,j ->
+                    condition(Condition(Match.EXACTLY,"",options[j]))
+                }.show()
+            }.show()
+        }
         label("THEN · action blocks (in order)",20,accent)
         val actionBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
         val actions=mutableListOf<ActionRow>()
@@ -137,6 +145,15 @@ class MainActivity: Activity() {
             val item=ActionRow(row,pick(Action.entries,a.kind,row),edit("Block value",a.value,row),edit("Recipient (set locally)",a.recipient,row)); actions.add(item)
             val appButton=button("Choose app",row) { chooseApp { item.value.setText(it) } }
             val contactButton=button("Choose recipient",row) { chooseContact(item.recipient,false) }
+            val valueButton=button("Choose value",row) {
+                val kind=Action.entries[item.action.selectedItemPosition.coerceAtLeast(0)]
+                val options=when(kind) {
+                    Action.OPEN_SETTINGS -> listOf("WIFI","BLUETOOTH","SOUND","DISPLAY","BATTERY","SECURITY","ACCESSIBILITY","LOCATION","AIRPLANE","APPS","NETWORK","DND","NOTIFICATIONS")
+                    Action.SET_RINGER_MODE -> listOf("NORMAL","VIBRATE","SILENT")
+                    else -> listOf("ON","OFF")
+                }
+                AlertDialog.Builder(this).setTitle("Choose value").setItems(options.toTypedArray()) { _,i -> item.value.setText(options[i]) }.show()
+            }
             fun showFields() {
                 val kind=Action.entries[item.action.selectedItemPosition.coerceAtLeast(0)]
                 val hasRecipient=kind in setOf(Action.DRAFT_SMS,Action.DRAFT_EMAIL,Action.DIAL_NUMBER,Action.DRAFT_WHATSAPP)
@@ -144,6 +161,7 @@ class MainActivity: Activity() {
                 item.recipient.hint=if(kind==Action.DRAFT_WHATSAPP) "Optional: BUSINESS; otherwise choose inside WhatsApp" else "Recipient (set locally)"
                 appButton.visibility=if(kind in setOf(Action.LAUNCH_APP,Action.APP_INFO)) android.view.View.VISIBLE else android.view.View.GONE
                 contactButton.visibility=if(kind in setOf(Action.DRAFT_SMS,Action.DIAL_NUMBER)) android.view.View.VISIBLE else android.view.View.GONE
+                valueButton.visibility=if(kind in setOf(Action.OPEN_SETTINGS,Action.SET_RINGER_MODE,Action.AUTO_BRIGHTNESS,Action.AUTO_ROTATE,Action.FLASHLIGHT)) android.view.View.VISIBLE else android.view.View.GONE
                 item.value.visibility=if(kind in setOf(Action.LOCK,Action.PLAY_PAUSE,Action.PLAY,Action.PAUSE,Action.NEXT_TRACK,Action.PREVIOUS_TRACK,Action.STOP_MEDIA,Action.HOME,Action.BACK,Action.RECENTS,Action.OPEN_CAMERA,Action.DIAL_NUMBER)) android.view.View.GONE else android.view.View.VISIBLE
                 item.value.hint=when(kind) { Action.VOLUME,Action.RING_VOLUME,Action.NOTIFICATION_VOLUME,Action.BRIGHTNESS -> "0–100"; Action.SCREEN_TIMEOUT -> "Seconds (5–120)"; Action.VIBRATE -> "Milliseconds (1–5000)"; Action.AUTO_BRIGHTNESS,Action.AUTO_ROTATE,Action.FLASHLIGHT -> "ON or OFF"; Action.SET_RINGER_MODE -> "NORMAL, VIBRATE or SILENT"; Action.OPEN_SETTINGS -> "WIFI, BLUETOOTH, SOUND, SECURITY…"; Action.OPEN_URL -> "HTTPS URL"; Action.OPEN_MAP -> "Place or address"; Action.LAUNCH_APP,Action.APP_INFO -> "App package name"; else -> "Message text or blank for parameterless blocks" }
             }
@@ -153,7 +171,13 @@ class MainActivity: Activity() {
             button("Move up",row) { val index=actions.indexOf(item); if(index>0) { actions.removeAt(index); actions.add(index-1,item); actionBox.removeView(row); actionBox.addView(row,index-1) } }
         }
         (old?.actions ?: listOf(Step(Action.NOTIFY,"Hello"))).forEach(::action)
-        button("+ Action") { action(Step(Action.NOTIFY)) }
+        button("+ Action block") {
+            val categories=Action.entries.map { it.category }.distinct()
+            AlertDialog.Builder(this).setTitle("Action category").setItems(categories.toTypedArray()) { _,i ->
+                val options=Action.entries.filter { it.category==categories[i] }
+                AlertDialog.Builder(this).setTitle(categories[i]).setItems(options.map { it.name.replace('_',' ') }.toTypedArray()) { _,j -> action(Step(options[j])) }.show()
+            }.show()
+        }
         fun read(): Rule? {
             val ts=selected.toList()
             val numbers=trusted.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
