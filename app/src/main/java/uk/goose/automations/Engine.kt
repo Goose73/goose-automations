@@ -11,9 +11,9 @@ import android.telephony.PhoneNumberUtils
 import android.view.KeyEvent
 import org.json.*
 
-enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL, BATTERY, WIFI, BLUETOOTH, TIME, APP_OPENED }
+enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL, BATTERY, WIFI, BLUETOOTH, TIME, APP_OPENED, LOCATION }
 enum class Match { EXACTLY, CONTAINS, STARTS_WITH, ENDS_WITH, REGEX }
-enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE, LAUNCH_APP, BRIGHTNESS }
+enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE, LAUNCH_APP, BRIGHTNESS, HOME, BACK, RECENTS }
 data class Event(val kind: Trigger, val text: String = "", val source: String = "")
 data class Condition(val kind: Match, val value: String) {
     fun accepts(text: String): Boolean = when(kind) {
@@ -25,7 +25,11 @@ data class Condition(val kind: Match, val value: String) {
     }
 }
 data class Step(val kind: Action, val value: String = "")
-data class Rule(val id: String, val name: String, val enabled: Boolean, val triggers: List<Trigger>, val trusted: List<String>, val conditions: List<Condition>, val actions: List<Step>) {
+data class Zone(val latitude: Double, val longitude: Double, val radius: Float) {
+    init { require(latitude in -90.0..90.0 && longitude in -180.0..180.0 && radius in 100f..100000f) }
+    fun json() = JSONObject().put("latitude",latitude).put("longitude",longitude).put("radius",radius.toDouble())
+}
+data class Rule(val id: String, val name: String, val enabled: Boolean, val triggers: List<Trigger>, val trusted: List<String>, val conditions: List<Condition>, val actions: List<Step>, val zone: Zone? = null) {
     fun matches(event: Event): Boolean {
         if (!enabled || event.kind !in triggers) return false
         if (event.kind == Trigger.SMS && !trusted.any { sameSender(it, event.source) }) return false
@@ -34,7 +38,7 @@ data class Rule(val id: String, val name: String, val enabled: Boolean, val trig
     fun json(): JSONObject = JSONObject().put("id",id).put("name",name).put("enabled",enabled)
         .put("triggers",JSONArray(triggers.map { it.name })).put("trusted",JSONArray(trusted))
         .put("conditions",JSONArray(conditions.map { JSONObject().put("kind",it.kind.name).put("value",it.value) }))
-        .put("actions",JSONArray(actions.map { JSONObject().put("kind",it.kind.name).put("value",it.value) }))
+        .put("actions",JSONArray(actions.map { JSONObject().put("kind",it.kind.name).put("value",it.value) })).put("zone",zone?.json() ?: JSONObject.NULL)
     companion object {
         fun sameSender(expected: String, actual: String): Boolean {
             val a = PhoneNumberUtils.formatNumberToE164(expected, "GB") ?: return false
@@ -44,7 +48,8 @@ data class Rule(val id: String, val name: String, val enabled: Boolean, val trig
         fun from(o: JSONObject): Rule = Rule(o.getString("id"),o.getString("name"),o.getBoolean("enabled"),
             o.getJSONArray("triggers").strings().map { Trigger.valueOf(it) }, o.getJSONArray("trusted").strings(),
             o.getJSONArray("conditions").objects().map { Condition(Match.valueOf(it.getString("kind")),it.getString("value")) },
-            o.getJSONArray("actions").objects().map { Step(Action.valueOf(it.getString("kind")),it.getString("value")) })
+            o.getJSONArray("actions").objects().map { Step(Action.valueOf(it.getString("kind")),it.getString("value")) },
+            o.optJSONObject("zone")?.let { Zone(it.getDouble("latitude"),it.getDouble("longitude"),it.getDouble("radius").toFloat()) })
     }
 }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
@@ -101,6 +106,16 @@ object Engine {
                         check(android.provider.Settings.System.canWrite(c)) { "Grant modify system settings permission first" }
                         val level=step.value.toInt().coerceIn(0,100)*255/100
                         check(android.provider.Settings.System.putInt(c.contentResolver,android.provider.Settings.System.SCREEN_BRIGHTNESS,level)) { "Brightness update rejected" }
+                    }
+                    Action.HOME, Action.BACK, Action.RECENTS -> {
+                        check(Trigger.SMS !in rule.triggers && Trigger.NOTIFICATION !in rule.triggers) { "Navigation actions require local triggers" }
+                        val service=NavigationService.active ?: error("Enable Goose navigation accessibility service")
+                        val key=when(step.kind) {
+                            Action.HOME -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                            Action.BACK -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                            else -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
+                        }
+                        check(service.performGlobalAction(key)) { "Navigation action unavailable" }
                     }
                 }
             }
