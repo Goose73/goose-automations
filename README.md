@@ -1,12 +1,16 @@
 # Goose Automations
 
-I started this project because I wanted an Android automation app that I could use without hitting a limit or paying for a subscription. It is a native Kotlin app that runs its rules on the phone itself.
+I started this project because I wanted an Android automation app that I could use without hitting a limit or paying for a subscription. It is a native Kotlin app that runs its rules on the phone itself. The block library now has 20 triggers, 32 actions, 16 condition subjects and 10 comparisons.
 
 ## Current development build
 
 - Create rules with multiple triggers, text conditions and actions.
 - Trusted signals: SMS requires an approved number and notification triggers require an exact approved app package. Unknown sources are ignored. UK numbers are normalised before comparison.
 - Exact, contains, starts with, ends with and regex matching.
+- Numeric comparisons and device-state conditions for battery, connectivity, screen, lock, sound and time.
+- Categorised block editor with Android app/contact pickers and only the parameters needed for the selected trigger/action.
+- WhatsApp notification triggers and user-confirmed SMS, WhatsApp and email drafts, share sheet and dialler. No unattended third-party message sending.
+- Screen on/off, unlock, power-saver and network events; media controls, ringtone and notification volume, torch, rotation, brightness mode, screen timeout, and settings handoffs.
 - SMS, notification and charging events; manual action testing.
 - Optional visible monitor for Bluetooth connections, Wi-Fi connectivity, battery percentage changes, app-open events and time of day. Start this from the app; time checks can be delayed by Android sleep modes. App-open events require Usage Access and are checked about every five seconds.
 - Lock the screen, show a notification, change media volume, play/pause media and adjust brightness with permission. Launch an app by package name from the foreground; background launches require a notification tap because Android restricts unexpected activity starts.
@@ -37,6 +41,5 @@ I want this to work like iOS Shortcuts. Triggers, conditions and actions are edi
 
 ## Roadmap
 
-- Numeric battery thresholds and more reliable scheduled times.
-- More Android-supported settings and local interaction options.
+- More reliable scheduled times and additional device-specific blocks where Android permits them.
 - Better condition editor, scheduling and device tests.
