@@ -16,12 +16,13 @@ enum class Match { EXACTLY, CONTAINS, STARTS_WITH, ENDS_WITH, REGEX }
 enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE, LAUNCH_APP, BRIGHTNESS, HOME, BACK, RECENTS }
 data class Event(val kind: Trigger, val text: String = "", val source: String = "")
 data class Condition(val kind: Match, val value: String) {
+    private val compiledRegex by lazy { runCatching { Regex(value) }.getOrNull() }
     fun accepts(text: String): Boolean = when(kind) {
         Match.EXACTLY -> text == value
         Match.CONTAINS -> text.contains(value)
         Match.STARTS_WITH -> text.startsWith(value)
         Match.ENDS_WITH -> text.endsWith(value)
-        Match.REGEX -> runCatching { Regex(value).matches(text.take(4096)) }.getOrDefault(false)
+        Match.REGEX -> compiledRegex?.matches(text.take(4096)) ?: false
     }
 }
 data class Step(val kind: Action, val value: String = "")
@@ -29,14 +30,15 @@ data class Zone(val latitude: Double, val longitude: Double, val radius: Float) 
     init { require(latitude in -90.0..90.0 && longitude in -180.0..180.0 && radius in 100f..100000f) }
     fun json() = JSONObject().put("latitude",latitude).put("longitude",longitude).put("radius",radius.toDouble())
 }
-data class Rule(val id: String, val name: String, val enabled: Boolean, val triggers: List<Trigger>, val trusted: List<String>, val conditions: List<Condition>, val actions: List<Step>, val zone: Zone? = null) {
+data class Rule(val id: String, val name: String, val enabled: Boolean, val triggers: List<Trigger>, val trusted: List<String>, val conditions: List<Condition>, val actions: List<Step>, val zone: Zone? = null, val trustedApps: List<String> = emptyList()) {
     fun matches(event: Event): Boolean {
         if (!enabled || event.kind !in triggers) return false
         if (event.kind == Trigger.SMS && !trusted.any { sameSender(it, event.source) }) return false
+        if (event.kind == Trigger.NOTIFICATION && event.source !in trustedApps) return false
         return conditions.all { it.accepts(event.text) }
     }
     fun json(): JSONObject = JSONObject().put("id",id).put("name",name).put("enabled",enabled)
-        .put("triggers",JSONArray(triggers.map { it.name })).put("trusted",JSONArray(trusted))
+        .put("triggers",JSONArray(triggers.map { it.name })).put("trusted",JSONArray(trusted)).put("trustedApps",JSONArray(trustedApps))
         .put("conditions",JSONArray(conditions.map { JSONObject().put("kind",it.kind.name).put("value",it.value) }))
         .put("actions",JSONArray(actions.map { JSONObject().put("kind",it.kind.name).put("value",it.value) })).put("zone",zone?.json() ?: JSONObject.NULL)
     companion object {
@@ -49,16 +51,17 @@ data class Rule(val id: String, val name: String, val enabled: Boolean, val trig
             o.getJSONArray("triggers").strings().map { Trigger.valueOf(it) }, o.getJSONArray("trusted").strings(),
             o.getJSONArray("conditions").objects().map { Condition(Match.valueOf(it.getString("kind")),it.getString("value")) },
             o.getJSONArray("actions").objects().map { Step(Action.valueOf(it.getString("kind")),it.getString("value")) },
-            o.optJSONObject("zone")?.let { Zone(it.getDouble("latitude"),it.getDouble("longitude"),it.getDouble("radius").toFloat()) })
+            o.optJSONObject("zone")?.let { Zone(it.getDouble("latitude"),it.getDouble("longitude"),it.getDouble("radius").toFloat()) }, o.optJSONArray("trustedApps")?.strings() ?: emptyList())
     }
 }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 object Store {
+    private var cached: List<Rule>? = null
     private fun prefs(c: Context) = c.getSharedPreferences("goose",Context.MODE_PRIVATE)
-    @Synchronized fun rules(c: Context): List<Rule> = runCatching { JSONArray(prefs(c).getString("rules","[]")).objects().map(Rule::from) }.getOrDefault(emptyList())
-    @Synchronized fun save(c: Context, rules: List<Rule>) { prefs(c).edit().putString("rules",JSONArray(rules.map { it.json() }).toString()).apply() }
+    @Synchronized fun rules(c: Context): List<Rule> = cached ?: runCatching { JSONArray(prefs(c).getString("rules","[]")).objects().map(Rule::from) }.getOrDefault(emptyList()).also { cached=it }
+    @Synchronized fun save(c: Context, rules: List<Rule>) { cached=rules.toList(); prefs(c).edit().putString("rules",JSONArray(rules.map { it.json() }).toString()).apply(); MonitorService.refreshPolling() }
     @Synchronized fun logs(c: Context): List<String> = JSONArray(prefs(c).getString("logs","[]")).strings()
     @Synchronized fun log(c: Context, message: String) { prefs(c).edit().putString("logs",JSONArray((listOf(java.text.DateFormat.getDateTimeInstance().format(java.util.Date())+" • "+message)+logs(c)).take(500)).toString()).apply() }
 }
