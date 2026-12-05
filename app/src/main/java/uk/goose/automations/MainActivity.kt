@@ -43,6 +43,13 @@ class MainActivity: Activity() {
             if(MonitorService.running) stopService(Intent(this,MonitorService::class.java)) else startForegroundService(Intent(this,MonitorService::class.java))
             android.os.Handler(mainLooper).postDelayed({ home() },500)
         }
+        button(if(ZoneService.running) "Stop location monitor" else "Start location monitor") {
+            if(ZoneService.running) stopService(Intent(this,ZoneService::class.java))
+            else if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION),4)
+            else if(!getSystemService(android.location.LocationManager::class.java).isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) && !getSystemService(android.location.LocationManager::class.java).isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)) Toast.makeText(this,"Enable Android location services first",Toast.LENGTH_LONG).show()
+            else startForegroundService(Intent(this,ZoneService::class.java))
+            android.os.Handler(mainLooper).postDelayed({ home() },500)
+        }
         button("Execution history") { history() }
         button("Import / export") { transfer() }
         val rules=Store.rules(this)
@@ -63,6 +70,10 @@ class MainActivity: Activity() {
         label("Triggers · any selected",20,accent)
         label("Battery text = percentage; time = HH:mm; Wi-Fi = CONNECTED/DISCONNECTED; Bluetooth = CONNECTED/DISCONNECTED plus device name; app opened = package name. These need the background monitor.",13)
         val triggers=Trigger.entries.map { t -> CheckBox(this).apply { text=t.name; isChecked=t in (old?.triggers ?: listOf(Trigger.MANUAL)); root.addView(this) } }
+        label("Location zone (only for LOCATION trigger). Text: ENTERED or EXITED. Start location monitor separately.",14)
+        val latitude=edit("Latitude",old?.zone?.latitude?.toString().orEmpty())
+        val longitude=edit("Longitude",old?.zone?.longitude?.toString().orEmpty())
+        val radius=edit("Radius in metres (100–100000)",old?.zone?.radius?.toString() ?: "200")
         label("Trusted SMS numbers (required for SMS)")
         val trusted=edit("UK number or +44 number, one per line",old?.trusted?.joinToString("\n").orEmpty())
         label("Text conditions · all must match",20,accent)
@@ -91,7 +102,9 @@ class MainActivity: Activity() {
             if(name.text.isBlank() || ts.isEmpty() || actions.isEmpty() || (Trigger.SMS in ts && (numbers.isEmpty() || numbers.any { android.telephony.PhoneNumberUtils.formatNumberToE164(it,"GB")==null }))) {
                 Toast.makeText(this,"Enter a name, triggers, actions and valid trusted SMS numbers",Toast.LENGTH_LONG).show(); return null
             }
-            return Rule(old?.id ?: UUID.randomUUID().toString(),name.text.toString(),enabled.isChecked,ts,numbers,conditions.map { Condition(Match.entries[it.second.selectedItemPosition],it.third.text.toString()) },actions.map { Step(Action.entries[it.second.selectedItemPosition],it.third.text.toString()) })
+            val zone=if(Trigger.LOCATION in ts) runCatching { Zone(latitude.text.toString().toDouble(),longitude.text.toString().toDouble(),radius.text.toString().toFloat()) }.getOrNull() else null
+            if(Trigger.LOCATION in ts && zone==null) { Toast.makeText(this,"Enter valid coordinates and a radius",Toast.LENGTH_LONG).show(); return null }
+            return Rule(old?.id ?: UUID.randomUUID().toString(),name.text.toString(),enabled.isChecked,ts,numbers,conditions.map { Condition(Match.entries[it.second.selectedItemPosition],it.third.text.toString()) },actions.map { Step(Action.entries[it.second.selectedItemPosition],it.third.text.toString()) },zone)
         }
         button("Save automation") { read()?.let(::update) }
         if (old!=null && Store.rules(this).any { it.id==old.id }) {
@@ -113,6 +126,8 @@ class MainActivity: Activity() {
         button("Allow Bluetooth events") { if(android.os.Build.VERSION.SDK_INT>=31) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT),3) }
         button("Allow app-open events") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         button("Allow changing brightness") { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
+        label("Optional navigation actions only: Home, Back and Recents. They never read screen content and cannot run from SMS or notification rules.",14)
+        button("Allow navigation actions") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         label("Samsung: Settings → Apps → Goose Automations → Battery → Unrestricted. In Battery → Background usage limits, add this app to Never auto sleeping apps.")
         button("Open app settings") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
         button("Back") { home() }
