@@ -11,9 +11,9 @@ import android.telephony.PhoneNumberUtils
 import android.view.KeyEvent
 import org.json.*
 
-enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL, BATTERY, WIFI, BLUETOOTH, TIME }
+enum class Trigger { SMS, NOTIFICATION, CHARGING, UNPLUGGED, MANUAL, BATTERY, WIFI, BLUETOOTH, TIME, APP_OPENED }
 enum class Match { EXACTLY, CONTAINS, STARTS_WITH, ENDS_WITH, REGEX }
-enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE }
+enum class Action { LOCK, NOTIFY, VOLUME, PLAY_PAUSE, LAUNCH_APP, BRIGHTNESS }
 data class Event(val kind: Trigger, val text: String = "", val source: String = "")
 data class Condition(val kind: Match, val value: String) {
     fun accepts(text: String): Boolean = when(kind) {
@@ -85,6 +85,22 @@ object Engine {
                         val audio = c.getSystemService(AudioManager::class.java)
                         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
                         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                    }
+                    Action.LAUNCH_APP -> {
+                        val launch = c.packageManager.getLaunchIntentForPackage(step.value) ?: error("App not installed or has no launcher")
+                        if(c is Activity) c.startActivity(launch)
+                        else {
+                            val manager=c.getSystemService(NotificationManager::class.java)
+                            check(manager.areNotificationsEnabled()) { "Allow notifications to launch apps from the background" }
+                            manager.createNotificationChannel(NotificationChannel("launches","App launch requests",NotificationManager.IMPORTANCE_DEFAULT))
+                            val tap=PendingIntent.getActivity(c,(rule.id+step.value).hashCode(),launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                            manager.notify((rule.id+step.value).hashCode(),Notification.Builder(c,"launches").setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("Open app").setContentText(step.value).setContentIntent(tap).setAutoCancel(true).build())
+                        }
+                    }
+                    Action.BRIGHTNESS -> {
+                        check(android.provider.Settings.System.canWrite(c)) { "Grant modify system settings permission first" }
+                        val level=step.value.toInt().coerceIn(0,100)*255/100
+                        check(android.provider.Settings.System.putInt(c.contentResolver,android.provider.Settings.System.SCREEN_BRIGHTNESS,level)) { "Brightness update rejected" }
                     }
                 }
             }
