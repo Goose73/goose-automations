@@ -40,7 +40,7 @@ class ZoneService : Service(), LocationListener {
             val previous=states.put(rule.id,Pair(zone,inside))
             if(previous!=null && previous.first==zone && previous.second!=inside) {
                 val event=Event(Trigger.LOCATION,if(inside) "ENTERED" else "EXITED")
-                if(rule.matches(event)) Engine.execute(this,rule)
+                if(rule.matches(event,DeviceState(this)::get)) Engine.execute(this,rule)
             }
         }
     }
