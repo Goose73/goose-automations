@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Goose Automations blocks v1",
+  "type": "object",
+  "required": ["format", "version", "automations"],
+  "properties": {
+    "format": {"const": "goose.automations.blocks"},
+    "version": {"const": 1},
+    "automations": {"type": "array", "items": {"$ref": "#/$defs/rule"}}
+  },
+  "$defs": {
+    "rule": {
+      "type": "object", "required": ["name", "triggers", "conditions", "actions"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "id": {"type": "string"},
+        "enabled": {"type": "boolean", "default": false},
+        "trusted": {"type": "array", "items": {"type": "string"}, "default": []},
+        "trustedApps": {"type": "array", "items": {"type": "string"}, "default": []},
+        "triggers": {"type": "array", "minItems": 1, "items": {"enum": ["SMS","NOTIFICATION","WHATSAPP_NOTIFICATION","CHARGING","UNPLUGGED","BATTERY","BATTERY_LOW","BATTERY_OKAY","POWER_SAVE","WIFI","BLUETOOTH","NETWORK","AIRPLANE_MODE","SCREEN_ON","SCREEN_OFF","DEVICE_UNLOCKED","MANUAL","TIME","APP_OPENED","LOCATION"]}},
+        "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}},
+        "actions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/action"}},
+        "zone": {"type": ["object", "null"], "required": ["latitude", "longitude", "radius"], "properties": {"latitude": {"type":"number","minimum":-90,"maximum":90}, "longitude":{"type":"number","minimum":-180,"maximum":180}, "radius":{"type":"number","minimum":100,"maximum":100000}}}
+      }
+    },
+    "condition": {
+      "type":"object", "required":["kind","value"], "properties": {
+        "kind":{"enum":["EXACTLY","CONTAINS","STARTS_WITH","ENDS_WITH","REGEX","NOT_EQUALS","GREATER_THAN","LESS_THAN","AT_LEAST","AT_MOST"]},
+        "value":{"type":"string"},
+        "subject":{"default":"EVENT_TEXT","enum":["EVENT_TEXT","EVENT_SOURCE","BATTERY_PERCENT","CHARGING","POWER_SAVE","WIFI_CONNECTED","NETWORK_CONNECTED","AIRPLANE_MODE","BLUETOOTH_ENABLED","SCREEN_ON","DEVICE_LOCKED","SECURE_LOCK_CONFIGURED","MEDIA_VOLUME","RINGER_MODE","LOCAL_TIME","DAY_OF_WEEK"]}
+      }
+    },
+    "action": {
+      "type":"object", "required":["kind","value"], "properties": {
+        "kind":{"enum":["LOCK","NOTIFY","VOLUME","PLAY_PAUSE","LAUNCH_APP","BRIGHTNESS","HOME","BACK","RECENTS","PLAY","PAUSE","NEXT_TRACK","PREVIOUS_TRACK","STOP_MEDIA","RING_VOLUME","NOTIFICATION_VOLUME","VIBRATE","AUTO_BRIGHTNESS","AUTO_ROTATE","SCREEN_TIMEOUT","OPEN_SETTINGS","APP_INFO","OPEN_URL","OPEN_MAP","OPEN_CAMERA","DRAFT_SMS","DRAFT_WHATSAPP","DRAFT_EMAIL","SHARE_TEXT","DIAL_NUMBER","FLASHLIGHT","SET_RINGER_MODE"]},
+        "value":{"type":"string"}, "recipient":{"type":"string","default":""}
+      }
+    }
+  }
+}
