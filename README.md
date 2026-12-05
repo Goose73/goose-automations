@@ -5,7 +5,7 @@ I started this project because I wanted an Android automation app that I could u
 ## Current development build
 
 - Create rules with multiple triggers, text conditions and actions.
-- SMS triggers require an explicitly trusted phone number. UK numbers are normalised before comparison.
+- Trusted signals: SMS requires an approved number and notification triggers require an exact approved app package. Unknown sources are ignored. UK numbers are normalised before comparison.
 - Exact, contains, starts with, ends with and regex matching.
 - SMS, notification and charging events; manual action testing.
 - Optional visible monitor for Bluetooth connections, Wi-Fi connectivity, battery percentage changes, app-open events and time of day. Start this from the app; time checks can be delayed by Android sleep modes. App-open events require Usage Access and are checked about every five seconds.
@@ -29,11 +29,14 @@ This is an early development build. The first physical-device test is still pend
 
 Use Android Studio with Android SDK 35, JDK 17 and Gradle 8.9. Or run `gradle :app:assembleDebug` from the project root. GitHub Actions builds the debug APK when the project is updated.
 
-The app has no Internet permission, external API, advertising, or hard-coded personal phone numbers. Trusted sender matching is not cryptographic authentication, so SMS is not suitable for sensitive operations beyond the explicitly selected local actions. Never publish exported rules containing personal numbers.
+The app has no Internet permission, advertising, or hard-coded personal phone numbers. Rules are cached in memory, system events are processed directly, and the app-open check only runs while a matching feature is enabled. Time triggers use Android's minute broadcast, not alarms. Trusted sender matching is not cryptographic authentication, so SMS is not suitable for sensitive operations beyond the explicitly selected local actions. Exported files omit trusted sources; review other block values and coordinates for private information before sharing.
+
+## Visual blocks and AI-generated files
+
+I want this to work like iOS Shortcuts. Triggers, conditions and actions are editable WHEN / IF / THEN blocks. You can import and export `.goose.json` files or build the same rules by hand. To generate a file using AI, copy the [public block library](block-library/README.md) link into ChatGPT or another AI, describe the rule and import the returned file. The app converts it into editable blocks. It never runs arbitrary scripts or invokes AI itself. Imported drafts are disabled and require local review and trusted-source selection.
 
 ## Roadmap
 
 - Numeric battery thresholds and more reliable scheduled times.
 - More Android-supported settings and local interaction options.
 - Better condition editor, scheduling and device tests.
-- Optional local Ollama helper to draft rules for review, never required for normal automation.
