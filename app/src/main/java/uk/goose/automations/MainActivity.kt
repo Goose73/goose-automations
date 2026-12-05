@@ -61,7 +61,7 @@ class MainActivity: Activity() {
         val name=edit("Automation name",old?.name.orEmpty())
         val enabled=Switch(this).apply { text="Enabled"; isChecked=old?.enabled ?: false; root.addView(this) }
         label("Triggers · any selected",20,accent)
-        label("Battery text = percentage; time = HH:mm; Wi-Fi = CONNECTED/DISCONNECTED; Bluetooth = CONNECTED/DISCONNECTED plus device name. These need the background monitor.",13)
+        label("Battery text = percentage; time = HH:mm; Wi-Fi = CONNECTED/DISCONNECTED; Bluetooth = CONNECTED/DISCONNECTED plus device name; app opened = package name. These need the background monitor.",13)
         val triggers=Trigger.entries.map { t -> CheckBox(this).apply { text=t.name; isChecked=t in (old?.triggers ?: listOf(Trigger.MANUAL)); root.addView(this) } }
         label("Trusted SMS numbers (required for SMS)")
         val trusted=edit("UK number or +44 number, one per line",old?.trusted?.joinToString("\n").orEmpty())
@@ -80,7 +80,7 @@ class MainActivity: Activity() {
         val actions=mutableListOf<Triple<LinearLayout,Spinner,EditText>>()
         fun action(a: Step) {
             val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; actionBox.addView(this) }
-            val item=Triple(row,pick(Action.entries,a.kind,row),edit("Notification text or volume 0–100",a.value,row)); actions.add(item)
+            val item=Triple(row,pick(Action.entries,a.kind,row),edit("Notification text, 0–100 or app package name",a.value,row)); actions.add(item)
             button("Remove action",row) { actions.remove(item); actionBox.removeView(row) }
         }
         (old?.actions ?: listOf(Step(Action.NOTIFY,"Hello"))).forEach(::action)
@@ -111,6 +111,8 @@ class MainActivity: Activity() {
         button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         button("Allow notifications") { if(android.os.Build.VERSION.SDK_INT>=33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),2) }
         button("Allow Bluetooth events") { if(android.os.Build.VERSION.SDK_INT>=31) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT),3) }
+        button("Allow app-open events") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        button("Allow changing brightness") { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
         label("Samsung: Settings → Apps → Goose Automations → Battery → Unrestricted. In Battery → Background usage limits, add this app to Never auto sleeping apps.")
         button("Open app settings") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
         button("Back") { home() }
