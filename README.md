@@ -12,6 +12,8 @@ I started this project because I wanted an Android automation app that I could u
 - Lock the screen, show a notification, change media volume, play/pause media and adjust brightness with permission. Launch an app by package name from the foreground; background launches require a notification tap because Android restricts unexpected activity starts.
 - Edit, duplicate, enable, disable and delete rules, with local execution history.
 - Import and export JSON. Imported rules are disabled until reviewed.
+- Location entry/exit triggers using locally configured coordinates and radius. Start the separate location monitor after granting precise location permission. Readings are not stored, and location checks stop when the monitor stops.
+- Optional Home, Back and Recents actions via a user-enabled accessibility service. It cannot read screen content or perform gestures. These actions only support local triggers, not SMS or notification rules.
 
 ## First automation
 
@@ -31,7 +33,7 @@ The app has no Internet permission, external API, advertising, or hard-coded per
 
 ## Roadmap
 
-- Location, numeric battery thresholds and more reliable scheduled times.
-- More Android-supported settings and user-permitted interactions.
+- Numeric battery thresholds and more reliable scheduled times.
+- More Android-supported settings and local interaction options.
 - Better condition editor, scheduling and device tests.
 - Optional local Ollama helper to draft rules for review, never required for normal automation.
