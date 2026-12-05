@@ -16,6 +16,9 @@ import java.util.UUID
 class MainActivity: Activity() {
     private lateinit var root: LinearLayout
     private var senderField: EditText? = null
+    private var appendContact=false
+    private data class ConditionRow(val row: LinearLayout,val subject: Spinner,val match: Spinner,val value: EditText)
+    private data class ActionRow(val row: LinearLayout,val action: Spinner,val value: EditText,val recipient: EditText)
     private val accent = Color.rgb(119,231,187)
     private fun dp(n: Int) = (n*resources.displayMetrics.density).toInt()
     override fun onCreate(state: Bundle?) { super.onCreate(state); home() }
@@ -31,9 +34,23 @@ class MainActivity: Activity() {
     private fun button(text: String, parent: LinearLayout = root, click: ()->Unit) = Button(this).apply { this.text=text; isAllCaps=false; parent.addView(this); setOnClickListener { click() } }
     private fun edit(hint: String, value: String = "", parent: LinearLayout = root) = EditText(this).apply { this.hint=hint; setText(value); parent.addView(this); setSingleLine(false) }
     private fun <T> pick(values: List<T>, current: T, parent: LinearLayout): Spinner = Spinner(this).apply {
-        adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,values.map { it.toString().replace('_',' ') }); setSelection(values.indexOf(current).coerceAtLeast(0)); parent.addView(this)
+        adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,values.map { value -> when(value) { is Trigger -> "${value.category} · ${value.name.replace('_',' ')}"; is Action -> "${value.category} · ${value.name.replace('_',' ')}"; is Subject -> "${value.category} · ${value.name.replace('_',' ')}"; else -> value.toString().replace('_',' ') } }); setSelection(values.indexOf(current).coerceAtLeast(0)); parent.addView(this)
     }
-    private fun update(rule: Rule) { Store.save(this,Store.rules(this).filterNot { it.id==rule.id }+rule); home() }
+    private fun chooseApp(onChosen: (String)->Unit) {
+        val apps=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        AlertDialog.Builder(this).setTitle("Choose an app").setItems(apps.map { "${it.loadLabel(packageManager)}\n${it.activityInfo.packageName}" }.toTypedArray()) { _,i -> onChosen(apps[i].activityInfo.packageName) }.setNegativeButton("Cancel",null).show()
+    }
+    private fun chooseContact(field: EditText,append: Boolean) {
+        senderField=field; appendContact=append
+        runCatching { startActivityForResult(Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI),42) }.onFailure { Toast.makeText(this,"No contacts picker available",Toast.LENGTH_SHORT).show() }
+    }
+    private fun update(rule: Rule) {
+        if(rule.enabled) {
+            val error=rule.validationError()
+            if(error!=null) { Toast.makeText(this,error,Toast.LENGTH_LONG).show(); editor(rule.copy(enabled=false)); return }
+        }
+        Store.save(this,Store.rules(this).filterNot { it.id==rule.id }+rule); home()
+    }
     private fun home() {
         page("Goose Automations")
         label("Your phone. Your rules. Offline by default.",16)
@@ -62,6 +79,10 @@ class MainActivity: Activity() {
             label(r.name,20,Color.WHITE,card)
             label(r.triggers.joinToString(" / ")+" → "+r.actions.joinToString(" + "){it.kind.name},14,accent,card)
             Switch(this).apply { text="Enabled"; isChecked=r.enabled; card.addView(this); setOnCheckedChangeListener { _,checked -> update(r.copy(enabled=checked)) } }
+            if(Trigger.MANUAL in r.triggers) button("Run automation",card) {
+                if(r.matches(Event(Trigger.MANUAL),DeviceState(this)::get)) { Engine.execute(this,r); history() }
+                else Toast.makeText(this,"Automation disabled or conditions not met",Toast.LENGTH_SHORT).show()
+            }
             button("Edit / duplicate / delete",card) { editor(r) }
         }
     }
@@ -70,51 +91,80 @@ class MainActivity: Activity() {
         val name=edit("Automation name",old?.name.orEmpty())
         val enabled=Switch(this).apply { text="Enabled"; isChecked=old?.enabled ?: false; root.addView(this) }
         label("WHEN · trigger blocks (any)",20,accent)
-        label("Battery text = percentage; time = HH:mm; Wi-Fi = CONNECTED/DISCONNECTED; Bluetooth = CONNECTED/DISCONNECTED plus device name; app opened = package name. These need the background monitor.",13)
-        val triggers=Trigger.entries.map { t -> CheckBox(this).apply { text=t.name; isChecked=t in (old?.triggers ?: listOf(Trigger.MANUAL)); root.addView(this) } }
-        label("Location zone (only for LOCATION trigger). Text: ENTERED or EXITED. Start location monitor separately.",14)
-        val latitude=edit("Latitude",old?.zone?.latitude?.toString().orEmpty())
-        val longitude=edit("Longitude",old?.zone?.longitude?.toString().orEmpty())
-        val radius=edit("Radius in metres (100–100000)",old?.zone?.radius?.toString() ?: "200")
-        label("Trusted signals · approved sources",20,accent)
-        label("Trusted SMS numbers (required for SMS)")
-        val trusted=edit("UK number or +44 number, one per line",old?.trusted?.joinToString("\n").orEmpty())
-        senderField=trusted
-        button("Choose trusted sender from contacts") { runCatching { startActivityForResult(Intent(Intent.ACTION_PICK,android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI),42) }.onFailure { Toast.makeText(this,"No contacts picker available",Toast.LENGTH_SHORT).show() } }
-        label("Trusted notification apps (required for notification rules)")
-        val trustedApps=edit("Package names, one per line",old?.trustedApps?.joinToString("\n").orEmpty())
+        label("Choose one or more events. Many device events need the background monitor.",13)
+        val selected=(old?.triggers ?: listOf(Trigger.MANUAL)).toMutableSet()
+        val triggerRows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
+        var updateVisibility: ()->Unit = {}
+        fun showTriggers() { triggerRows.removeAllViews(); selected.forEach { t -> button("${t.category} · ${t.name.replace('_',' ')}  ×",triggerRows) { selected.remove(t); showTriggers() } }; updateVisibility() }
+        showTriggers()
+        button("+ Trigger block") {
+            val categories=Trigger.entries.map { it.category }.distinct()
+            AlertDialog.Builder(this).setTitle("Trigger category").setItems(categories.toTypedArray()) { _,i ->
+                val choices=Trigger.entries.filter { it.category==categories[i] }
+                AlertDialog.Builder(this).setTitle(categories[i]).setItems(choices.map { it.name.replace('_',' ') }.toTypedArray()) { _,j -> selected.add(choices[j]); showTriggers() }.show()
+            }.show()
+        }
+        val locationBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
+        label("Location zone · ENTERED or EXITED. Start location monitor separately.",14,parent=locationBox)
+        val latitude=edit("Latitude",old?.zone?.latitude?.toString().orEmpty(),locationBox)
+        val longitude=edit("Longitude",old?.zone?.longitude?.toString().orEmpty(),locationBox)
+        val radius=edit("Radius in metres (100–100000)",old?.zone?.radius?.toString() ?: "200",locationBox)
+        val smsBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
+        label("Trusted SMS senders",20,accent,smsBox)
+        val trusted=edit("UK number or +44 number, one per line",old?.trusted?.joinToString("\n").orEmpty(),smsBox)
+        button("Choose trusted sender from contacts",smsBox) { chooseContact(trusted,true) }
+        val notificationBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
+        label("Trusted notification apps",20,accent,notificationBox)
+        val trustedApps=edit("Package names, one per line",old?.trustedApps?.joinToString("\n").orEmpty(),notificationBox)
+        button("Choose trusted notification app",notificationBox) { chooseApp { pkg -> trustedApps.append(if(trustedApps.text.isNotBlank()) "\n$pkg" else pkg) } }
+        updateVisibility={ locationBox.visibility=if(Trigger.LOCATION in selected) android.view.View.VISIBLE else android.view.View.GONE; smsBox.visibility=if(Trigger.SMS in selected) android.view.View.VISIBLE else android.view.View.GONE; notificationBox.visibility=if(selected.any { it==Trigger.NOTIFICATION || it==Trigger.WHATSAPP_NOTIFICATION }) android.view.View.VISIBLE else android.view.View.GONE }
+        updateVisibility()
         label("IF · condition blocks (all)",20,accent)
         val conditionBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
-        val conditions=mutableListOf<Triple<LinearLayout,Spinner,EditText>>()
+        val conditions=mutableListOf<ConditionRow>()
         fun condition(c: Condition) {
             val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(Color.rgb(40,54,73)); conditionBox.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) }) }
-            val item=Triple(row,pick(Match.entries,c.kind,row),edit("Text",c.value,row)); conditions.add(item)
+            val item=ConditionRow(row,pick(Subject.entries,c.subject,row),pick(Match.entries,c.kind,row),edit("Compare with (text, number, true/false)",c.value,row)); conditions.add(item)
             button("Remove condition",row) { conditions.remove(item); conditionBox.removeView(row) }
         }
         old?.conditions?.forEach(::condition)
         button("+ Condition") { condition(Condition(Match.EXACTLY,"")) }
         label("THEN · action blocks (in order)",20,accent)
         val actionBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; root.addView(this) }
-        val actions=mutableListOf<Triple<LinearLayout,Spinner,EditText>>()
+        val actions=mutableListOf<ActionRow>()
         fun action(a: Step) {
             val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(Color.rgb(35,68,54)); actionBox.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) }) }
-            val item=Triple(row,pick(Action.entries,a.kind,row),edit("Notification text, 0–100 or app package name",a.value,row)); actions.add(item)
+            val item=ActionRow(row,pick(Action.entries,a.kind,row),edit("Block value",a.value,row),edit("Recipient (set locally)",a.recipient,row)); actions.add(item)
+            val appButton=button("Choose app",row) { chooseApp { item.value.setText(it) } }
+            val contactButton=button("Choose recipient",row) { chooseContact(item.recipient,false) }
+            fun showFields() {
+                val kind=Action.entries[item.action.selectedItemPosition.coerceAtLeast(0)]
+                val hasRecipient=kind in setOf(Action.DRAFT_SMS,Action.DRAFT_EMAIL,Action.DIAL_NUMBER,Action.DRAFT_WHATSAPP)
+                item.recipient.visibility=if(hasRecipient) android.view.View.VISIBLE else android.view.View.GONE
+                item.recipient.hint=if(kind==Action.DRAFT_WHATSAPP) "Optional: BUSINESS; otherwise choose inside WhatsApp" else "Recipient (set locally)"
+                appButton.visibility=if(kind in setOf(Action.LAUNCH_APP,Action.APP_INFO)) android.view.View.VISIBLE else android.view.View.GONE
+                contactButton.visibility=if(kind in setOf(Action.DRAFT_SMS,Action.DIAL_NUMBER)) android.view.View.VISIBLE else android.view.View.GONE
+                item.value.visibility=if(kind in setOf(Action.LOCK,Action.PLAY_PAUSE,Action.PLAY,Action.PAUSE,Action.NEXT_TRACK,Action.PREVIOUS_TRACK,Action.STOP_MEDIA,Action.HOME,Action.BACK,Action.RECENTS,Action.OPEN_CAMERA,Action.DIAL_NUMBER)) android.view.View.GONE else android.view.View.VISIBLE
+                item.value.hint=when(kind) { Action.VOLUME,Action.RING_VOLUME,Action.NOTIFICATION_VOLUME,Action.BRIGHTNESS -> "0–100"; Action.SCREEN_TIMEOUT -> "Seconds (5–120)"; Action.VIBRATE -> "Milliseconds (1–5000)"; Action.AUTO_BRIGHTNESS,Action.AUTO_ROTATE,Action.FLASHLIGHT -> "ON or OFF"; Action.SET_RINGER_MODE -> "NORMAL, VIBRATE or SILENT"; Action.OPEN_SETTINGS -> "WIFI, BLUETOOTH, SOUND, SECURITY…"; Action.OPEN_URL -> "HTTPS URL"; Action.OPEN_MAP -> "Place or address"; Action.LAUNCH_APP,Action.APP_INFO -> "App package name"; else -> "Message text or blank for parameterless blocks" }
+            }
+            item.action.onItemSelectedListener=object: AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?,v: android.view.View?,position: Int,id: Long) { showFields() }; override fun onNothingSelected(p: AdapterView<*>?) {} }
+            showFields()
             button("Remove action",row) { actions.remove(item); actionBox.removeView(row) }
             button("Move up",row) { val index=actions.indexOf(item); if(index>0) { actions.removeAt(index); actions.add(index-1,item); actionBox.removeView(row); actionBox.addView(row,index-1) } }
         }
         (old?.actions ?: listOf(Step(Action.NOTIFY,"Hello"))).forEach(::action)
         button("+ Action") { action(Step(Action.NOTIFY)) }
         fun read(): Rule? {
-            val ts=Trigger.entries.filterIndexed { index,_ -> triggers[index].isChecked }
+            val ts=selected.toList()
             val numbers=trusted.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
             val packages=trustedApps.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
-            if(Trigger.NOTIFICATION in ts && packages.isEmpty()) { Toast.makeText(this,"Choose trusted notification app packages",Toast.LENGTH_LONG).show(); return null }
+            if(ts.any { it==Trigger.NOTIFICATION || it==Trigger.WHATSAPP_NOTIFICATION } && packages.isEmpty()) { Toast.makeText(this,"Choose trusted notification app packages",Toast.LENGTH_LONG).show(); return null }
             if(name.text.isBlank() || ts.isEmpty() || actions.isEmpty() || (Trigger.SMS in ts && (numbers.isEmpty() || numbers.any { android.telephony.PhoneNumberUtils.formatNumberToE164(it,"GB")==null }))) {
                 Toast.makeText(this,"Enter a name, triggers, actions and valid trusted SMS numbers",Toast.LENGTH_LONG).show(); return null
             }
             val zone=if(Trigger.LOCATION in ts) runCatching { Zone(latitude.text.toString().toDouble(),longitude.text.toString().toDouble(),radius.text.toString().toFloat()) }.getOrNull() else null
             if(Trigger.LOCATION in ts && zone==null) { Toast.makeText(this,"Enter valid coordinates and a radius",Toast.LENGTH_LONG).show(); return null }
-            return Rule(old?.id ?: UUID.randomUUID().toString(),name.text.toString(),enabled.isChecked,ts,numbers,conditions.map { Condition(Match.entries[it.second.selectedItemPosition],it.third.text.toString()) },actions.map { Step(Action.entries[it.second.selectedItemPosition],it.third.text.toString()) },zone,packages)
+            return Rule(old?.id ?: UUID.randomUUID().toString(),name.text.toString(),enabled.isChecked,ts,numbers,conditions.map { Condition(Match.entries[it.match.selectedItemPosition],it.value.text.toString(),Subject.entries[it.subject.selectedItemPosition]) },actions.map { Step(Action.entries[it.action.selectedItemPosition],it.value.text.toString(),it.recipient.text.toString()) },zone,packages)
         }
         button("Save automation") { read()?.let(::update) }
         if (old!=null && Store.rules(this).any { it.id==old.id }) {
@@ -136,6 +186,7 @@ class MainActivity: Activity() {
         button("Allow Bluetooth events") { if(android.os.Build.VERSION.SDK_INT>=31) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT),3) }
         button("Allow app-open events") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         button("Allow changing brightness") { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:$packageName"))) }
+        button("Allow flashlight control") { requestPermissions(arrayOf(Manifest.permission.CAMERA),5) }
         label("Optional navigation actions only: Home, Back and Recents. They never read screen content and cannot run from SMS or notification rules.",14)
         button("Allow navigation actions") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         label("Samsung: Settings → Apps → Goose Automations → Battery → Unrestricted. In Battery → Background usage limits, add this app to Never auto sleeping apps.")
@@ -166,7 +217,7 @@ class MainActivity: Activity() {
         when(requestCode) {
             40 -> runCatching { contentResolver.openInputStream(uri)!!.bufferedReader().use { reader -> val buf=CharArray(8192); val out=StringBuilder(); while(out.length<=2_000_000) { val n=reader.read(buf); if(n<0) break; out.append(buf,0,n) }; out.toString() } }.onSuccess(::importBlocks).onFailure { Toast.makeText(this,"Could not read file",Toast.LENGTH_LONG).show() }
             41 -> runCatching { contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(BlockFile.export(Store.rules(this))) } }.onSuccess { Toast.makeText(this,"Block file saved",Toast.LENGTH_SHORT).show() }.onFailure { Toast.makeText(this,"Could not save file",Toast.LENGTH_LONG).show() }
-            42 -> runCatching { contentResolver.query(uri,arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),null,null,null)?.use { cursor -> if(cursor.moveToFirst()) cursor.getString(0) else null } }.onSuccess { number -> if(!number.isNullOrBlank()) senderField?.let { it.append(if(it.text.isNotBlank()) "\n$number" else number) } }.onFailure { Toast.makeText(this,"Could not read selected contact",Toast.LENGTH_SHORT).show() }
+            42 -> runCatching { contentResolver.query(uri,arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),null,null,null)?.use { cursor -> if(cursor.moveToFirst()) cursor.getString(0) else null } }.onSuccess { number -> if(!number.isNullOrBlank()) senderField?.let { if(appendContact) it.append(if(it.text.isNotBlank()) "\n$number" else number) else it.setText(number) } }.onFailure { Toast.makeText(this,"Could not read selected contact",Toast.LENGTH_SHORT).show() }
         }
     }
     private fun aiGuide() {
