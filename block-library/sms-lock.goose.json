@@ -1,0 +1,16 @@
+{
+  "format": "goose.automations.blocks",
+  "version": 1,
+  "automations": [
+    {
+      "name": "Lock by SMS",
+      "enabled": false,
+      "triggers": ["SMS"],
+      "trusted": [],
+      "trustedApps": [],
+      "conditions": [{"kind": "EXACTLY", "value": "."}],
+      "actions": [{"kind": "LOCK", "value": ""}],
+      "zone": null
+    }
+  ]
+}
