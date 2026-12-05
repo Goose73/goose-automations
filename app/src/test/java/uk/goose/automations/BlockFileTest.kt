@@ -17,4 +17,11 @@ class BlockFileTest {
     @Test fun unknownVersionRejected() {
         assertTrue(runCatching { BlockFile.parse("""{"format":"goose.automations.blocks","version":99,"automations":[]}""") }.isFailure)
     }
+    @Test fun importedRecipientsAndTrustAreRemoved() {
+        val data="""{"format":"goose.automations.blocks","version":1,"automations":[{"name":"Draft","triggers":["MANUAL"],"conditions":[{"kind":"AT_MOST","value":"20","subject":"BATTERY_PERCENT"}],"actions":[{"kind":"DRAFT_SMS","value":"Hello","recipient":"+447700900000"}]}]}"""
+        val rule=BlockFile.parse(data).single()
+        assertEquals(Subject.BATTERY_PERCENT,rule.conditions.single().subject)
+        assertEquals("",rule.actions.single().recipient)
+        assertFalse(rule.enabled)
+    }
 }
