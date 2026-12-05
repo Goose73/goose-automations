@@ -37,4 +37,23 @@ class RuleTest {
         assertFalse(r.matches(Event(Trigger.NOTIFICATION,".","com.example.approved.fake")))
         assertFalse(r.copy(trustedApps=emptyList()).matches(Event(Trigger.NOTIFICATION,".","com.example.approved")))
     }
+    @Test fun numericalConditionsAndStateFailClosed() {
+        val r=rule.copy(conditions=listOf(Condition(Match.AT_MOST,"20",Subject.BATTERY_PERCENT),Condition(Match.EXACTLY,"false",Subject.CHARGING)))
+        val event=Event(Trigger.MANUAL,"ignored")
+        assertTrue(r.matches(event) { if(it==Subject.BATTERY_PERCENT) "19" else "false" })
+        assertFalse(r.matches(event) { if(it==Subject.BATTERY_PERCENT) "21" else "false" })
+        assertFalse(r.matches(event))
+        assertFalse(Condition(Match.LESS_THAN,"20").accepts("NaN"))
+    }
+    @Test fun whatsappUsesTrustedPackageAndGenericNotificationAlias() {
+        val r=rule.copy(triggers=listOf(Trigger.NOTIFICATION,Trigger.WHATSAPP_NOTIFICATION),trustedApps=listOf("com.whatsapp"))
+        assertTrue(r.matches(Event(Trigger.WHATSAPP_NOTIFICATION,".","com.whatsapp")))
+        assertFalse(r.matches(Event(Trigger.WHATSAPP_NOTIFICATION,".","com.whatsapp.fake")))
+        assertNotNull(r.copy(trustedApps=emptyList()).validationError())
+    }
+    @Test fun invalidParametersAreRejected() {
+        assertNotNull(rule.copy(actions=listOf(Step(Action.BRIGHTNESS,"999"))).validationError())
+        assertNotNull(rule.copy(actions=listOf(Step(Action.DIAL_NUMBER))).validationError())
+        assertNull(rule.copy(actions=listOf(Step(Action.BRIGHTNESS,"50"))).validationError())
+    }
 }
