@@ -21,6 +21,7 @@ class MonitorService : Service() {
     private var lastAppScan = System.currentTimeMillis()
     private var lastApp = ""
     private var lastWifi: Boolean? = null
+    private var lastNetwork: Boolean? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -36,6 +37,13 @@ class MonitorService : Service() {
                 }
                 Intent.ACTION_POWER_CONNECTED -> Engine.dispatch(c,Event(Trigger.CHARGING))
                 Intent.ACTION_POWER_DISCONNECTED -> Engine.dispatch(c,Event(Trigger.UNPLUGGED))
+                Intent.ACTION_BATTERY_LOW -> Engine.dispatch(c,Event(Trigger.BATTERY_LOW))
+                Intent.ACTION_BATTERY_OKAY -> Engine.dispatch(c,Event(Trigger.BATTERY_OKAY))
+                Intent.ACTION_SCREEN_ON -> Engine.dispatch(c,Event(Trigger.SCREEN_ON))
+                Intent.ACTION_SCREEN_OFF -> Engine.dispatch(c,Event(Trigger.SCREEN_OFF))
+                Intent.ACTION_USER_PRESENT -> Engine.dispatch(c,Event(Trigger.DEVICE_UNLOCKED))
+                Intent.ACTION_AIRPLANE_MODE_CHANGED -> Engine.dispatch(c,Event(Trigger.AIRPLANE_MODE,if(i.getBooleanExtra("state",false)) "ON" else "OFF"))
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> Engine.dispatch(c,Event(Trigger.POWER_SAVE,if(getSystemService(PowerManager::class.java).isPowerSaveMode) "ON" else "OFF"))
                 Intent.ACTION_TIME_TICK -> {
                     if(Store.rules(c).any { it.enabled && Trigger.TIME in it.triggers }) {
                         val time=SimpleDateFormat("HH:mm",Locale.UK).format(Date())
@@ -83,6 +91,9 @@ class MonitorService : Service() {
         val now=manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true
         if(lastWifi!=null && lastWifi!=now) Engine.dispatch(this,Event(Trigger.WIFI,if(now) "CONNECTED" else "DISCONNECTED"))
         lastWifi=now
+        val connected=manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)==true
+        if(lastNetwork!=null && lastNetwork!=connected) Engine.dispatch(this,Event(Trigger.NETWORK,if(connected) "CONNECTED" else "DISCONNECTED"))
+        lastNetwork=connected
     }
     override fun onBind(intent: Intent?) = null
     override fun onCreate() {
@@ -93,7 +104,11 @@ class MonitorService : Service() {
         startForeground(100,Notification.Builder(this,"monitor").setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle("Goose Automations is monitoring events").setContentText("Tap to manage or stop monitoring").setContentIntent(open).setOngoing(true).build())
         running=true
         active=this
-        val filter=IntentFilter().apply { addAction(Intent.ACTION_BATTERY_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_TIME_TICK); addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED) }
+        val filter=IntentFilter().apply {
+            listOf(Intent.ACTION_BATTERY_CHANGED,Intent.ACTION_POWER_CONNECTED,Intent.ACTION_POWER_DISCONNECTED,Intent.ACTION_TIME_TICK,
+                Intent.ACTION_BATTERY_LOW,Intent.ACTION_BATTERY_OKAY,Intent.ACTION_SCREEN_ON,Intent.ACTION_SCREEN_OFF,Intent.ACTION_USER_PRESENT,
+                Intent.ACTION_AIRPLANE_MODE_CHANGED,PowerManager.ACTION_POWER_SAVE_MODE_CHANGED,BluetoothDevice.ACTION_ACL_CONNECTED,BluetoothDevice.ACTION_ACL_DISCONNECTED).forEach { addAction(it) }
+        }
         if(Build.VERSION.SDK_INT>=33) registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED) else @Suppress("DEPRECATION") registerReceiver(receiver,filter)
         wifiCheck()
         callback=object: ConnectivityManager.NetworkCallback() {
