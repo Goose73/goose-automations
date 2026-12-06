@@ -1,10 +1,12 @@
 # Goose Automations
 
-I started this project because I wanted an Android automation app that I could use without hitting a limit or paying for a subscription. It is a native Kotlin app that runs its rules on the phone itself. The block library now has 20 triggers, 32 actions, 16 condition subjects and 10 comparisons.
+I started this project because I wanted an Android automation app that I could use without hitting a limit or paying for a subscription. It is a native Kotlin app that runs its rules on the phone itself. The block library now has 20 triggers, 38 actions, 16 condition subjects and 10 comparisons.
 
 ## Current development build
 
 - Create rules with multiple triggers, text conditions and actions.
+- IF / ELSE branches, bounded non-blocking waits, local variables, numeric addition and reusable copied action groups.
+- Action-path simulator and execution traces; home-screen pinned manual shortcuts, launcher widget and Quick Settings app tile.
 - Trusted signals: SMS requires an approved number and notification triggers require an exact approved app package. Unknown sources are ignored. UK numbers are normalised before comparison.
 - Exact, contains, starts with, ends with and regex matching.
 - Numeric comparisons and device-state conditions for battery, connectivity, screen, lock, sound and time.
