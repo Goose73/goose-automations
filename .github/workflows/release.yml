@@ -1,0 +1,59 @@
+name: Signed Android release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: signed-goose-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: python3 tools/check_catalog.py
+      - name: Prepare signing key and version
+        env:
+          KEYSTORE_B64: ${{ secrets.GOOSE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.GOOSE_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" && test -n "$KEYSTORE_PASSWORD" || { echo 'Configure release signing secrets first.'; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/goose-release.p12"
+          echo "GOOSE_KEYSTORE_FILE=$RUNNER_TEMP/goose-release.p12" >> "$GITHUB_ENV"
+          echo "GOOSE_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "GOOSE_VERSION_NAME=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: Build and test signed APK
+        env:
+          GOOSE_KEYSTORE_PASSWORD: ${{ secrets.GOOSE_KEYSTORE_PASSWORD }}
+        run: gradle :app:assembleRelease :app:testDebugUnitTest
+      - name: Verify APK signature
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$SIGNER" verify --verbose --print-certs "$APK"
+          cp "$APK" Goose-Automations.apk
+          sha256sum Goose-Automations.apk > Goose-Automations.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Goose-Automations-signed
+          path: |
+            Goose-Automations.apk
+            Goose-Automations.sha256
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$GOOSE_VERSION_NAME" Goose-Automations.apk Goose-Automations.sha256 --target "$GITHUB_SHA" --title "Goose Automations $GOOSE_VERSION_NAME" --notes "Signed Android update. Install over an earlier signed Goose Automations release to preserve your data."
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/goose-release.p12"
