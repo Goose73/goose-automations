@@ -26,6 +26,7 @@ object BlockFile {
             val parsed=Rule.from(copy)
             val r=parsed.copy(actions=parsed.actions.map { it.copy(recipient="") })
             require(r.name.isNotBlank() && r.triggers.isNotEmpty() && r.actions.isNotEmpty()) { "Incomplete automation" }
+            require(Logic.error(r.actions)==null) { Logic.error(r.actions) ?: "Invalid logic" }
             require(Trigger.LOCATION !in r.triggers || r.zone!=null) { "Location block needs a zone" }
             require(r.actions.all { it.kind !in setOf(Action.HOME,Action.BACK,Action.RECENTS) || r.triggers.none { t -> t in externalTriggers } }) { "Navigation requires local triggers" }
             r
