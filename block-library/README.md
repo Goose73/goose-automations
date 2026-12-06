@@ -135,6 +135,25 @@ For LOCATION, set `zone` to an object containing `latitude` (-90…90), `longitu
 
 Direct Wi-Fi/Bluetooth/airplane-mode toggles, changing security credentials, reading WhatsApp chat history, hidden camera recording and unattended third-party message sending are not supported. Use the settings/app handoff blocks where Android requires a user action. No alarm integration.
 
+### Logic blocks
+
+| ID | Value |
+|---|---|
+| IF | `SUBJECT\|MATCH\|value` or `VAR:name\|MATCH\|value` |
+| ELSE | Empty; optional alternative branch |
+| END_IF | Empty; closes the matching IF |
+| WAIT | Integer seconds 0–30; up to 60 seconds total per run |
+| SET_VARIABLE | `name=value`; local to this run |
+| ADD_NUMBER | `name=number`; adds to the variable (starts at zero) |
+
+IF blocks may nest up to eight levels. Variables have no access to files, commands, or network requests. Waits are in-process and may be interrupted by Android stopping the app. Existing action lists work unchanged. Example:
+
+```json
+{"kind":"IF","value":"BATTERY_PERCENT|AT_MOST|20"}
+```
+
+Follow this block with the actions to run, an optional ELSE and alternative actions, and an END_IF. The simulator previews the selected action path without executing it. The editor can copy reusable groups from existing automations.
+
 ## AI prompt
 
 Read this block library and generate a valid `.goose.json` file for my described automation. Use only listed block IDs and parameters. Do not generate executable code, invent permissions or add trusted senders. Leave all rules disabled. If something is unsupported, explain the limitation instead. Return the file for importing and editing in Goose Automations.
