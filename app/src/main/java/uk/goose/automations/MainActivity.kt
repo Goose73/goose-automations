@@ -66,6 +66,12 @@ class MainActivity: Activity() {
     private fun home() {
         page("Goose Automations")
         label("Your phone. Your rules. Offline by default.",16)
+        button("Check for updates") {
+            val version=packageManager.getPackageInfo(packageName,0).versionName ?: "Unknown"
+            AlertDialog.Builder(this).setTitle("Goose Automations $version").setMessage("Open the official release page to download a newer APK. Android will keep your automations when the signing key matches. Install updates only from this repository.").setPositiveButton("Open releases") { _,_ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/Goose73/goose-automations/releases/latest"))) }.onFailure { Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show() }
+            }.setNegativeButton("Cancel",null).show()
+        }
         button("+ New automation") { editor(null) }
         button("Set up SMS → lock") { editor(Rule(UUID.randomUUID().toString(),"SMS lock",false,listOf(Trigger.SMS),emptyList(),listOf(Condition(Match.EXACTLY,".")),listOf(Step(Action.LOCK)))) }
         button("Permissions and battery settings") { permissions() }
