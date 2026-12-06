@@ -24,7 +24,8 @@ enum class Action(val category: String) {
     PLAY("Sound & media"), PAUSE("Sound & media"), NEXT_TRACK("Sound & media"), PREVIOUS_TRACK("Sound & media"), STOP_MEDIA("Sound & media"), RING_VOLUME("Sound & media"), NOTIFICATION_VOLUME("Sound & media"), VIBRATE("Sound & media"),
     AUTO_BRIGHTNESS("Display"), AUTO_ROTATE("Display"), SCREEN_TIMEOUT("Display"),
     OPEN_SETTINGS("Settings"), APP_INFO("Apps"), OPEN_URL("Apps"), OPEN_MAP("Apps"), OPEN_CAMERA("Apps"),
-    DRAFT_SMS("Messages"), DRAFT_WHATSAPP("Messages"), DRAFT_EMAIL("Messages"), SHARE_TEXT("Messages"), DIAL_NUMBER("Messages"), FLASHLIGHT("Display"), SET_RINGER_MODE("Sound & media")
+    DRAFT_SMS("Messages"), DRAFT_WHATSAPP("Messages"), DRAFT_EMAIL("Messages"), SHARE_TEXT("Messages"), DIAL_NUMBER("Messages"), FLASHLIGHT("Display"), SET_RINGER_MODE("Sound & media"),
+    IF("Logic"), ELSE("Logic"), END_IF("Logic"), WAIT("Logic"), SET_VARIABLE("Logic"), ADD_NUMBER("Logic")
 }
 enum class Subject(val category: String) {
     EVENT_TEXT("General"), EVENT_SOURCE("General"), BATTERY_PERCENT("Battery"), CHARGING("Battery"), POWER_SAVE("Battery"),
@@ -55,6 +56,7 @@ data class Zone(val latitude: Double, val longitude: Double, val radius: Float) 
 }
 data class Rule(val id: String, val name: String, val enabled: Boolean, val triggers: List<Trigger>, val trusted: List<String>, val conditions: List<Condition>, val actions: List<Step>, val zone: Zone? = null, val trustedApps: List<String> = emptyList()) {
     fun validationError(): String? {
+        Logic.error(actions)?.let { return it }
         if(name.isBlank() || triggers.isEmpty() || actions.isEmpty()) return "Choose a name, trigger and action"
         if(Trigger.SMS in triggers && trusted.isEmpty()) return "Choose trusted SMS senders first"
         if(triggers.any { it==Trigger.NOTIFICATION || it==Trigger.WHATSAPP_NOTIFICATION } && trustedApps.isEmpty()) return "Choose trusted notification apps first"
@@ -114,10 +116,27 @@ class LockAdmin: DeviceAdminReceiver()
 object Engine {
     fun dispatch(c: Context, event: Event) {
         val state=DeviceState(c)
-        for (rule in Store.rules(c).filter { it.matches(event,state::get) }) execute(c,rule)
+        for (rule in Store.rules(c).filter { it.matches(event,state::get) }) execute(c,rule,event)
     }
-    fun execute(c: Context, rule: Rule) {
-        for (step in rule.actions) {
+    private val active=mutableSetOf<String>()
+    fun execute(c: Context, rule: Rule, event: Event=Event(Trigger.MANUAL)) {
+        val logic=runCatching { Logic(rule.actions,event) { DeviceState(c).get(it) } }.getOrElse { Store.log(c,"${rule.name}: invalid logic"); return }
+        if(!active.add(rule.id)) { Store.log(c,"${rule.name}: already running"); return }
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        fun advance(context: Context) {
+            try {
+                while(true) {
+                    val output=logic.next() ?: break
+                    if(output.step!=null) executeStep(context,rule,output.step)
+                    else Store.log(context,rule.name+" · "+output.description)
+                    if(output.delayMs>0) { handler.postDelayed({ advance(context.applicationContext) },output.delayMs); return }
+                }
+            } catch(e: Exception) { Store.log(context,"${rule.name}: logic stopped") }
+            active.remove(rule.id)
+        }
+        advance(c)
+    }
+    private fun executeStep(c: Context, rule: Rule, step: Step) {
             val result = runCatching {
                 when(step.kind) {
                     Action.LOCK -> {
@@ -170,7 +189,6 @@ object Engine {
                 }
             }
             Store.log(c,rule.name+" · "+step.kind+": "+(result.exceptionOrNull()?.message ?: "OK"))
-        }
     }
 }
 val externalTriggers=setOf(Trigger.SMS,Trigger.NOTIFICATION,Trigger.WHATSAPP_NOTIFICATION)
