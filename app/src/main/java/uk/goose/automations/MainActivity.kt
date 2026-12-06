@@ -212,10 +212,19 @@ class MainActivity: Activity() {
         }
         button("Save automation") { read()?.let(::update) }
         button("Simulate (no actions performed)") { read()?.let { r ->
-            val input=EditText(this).apply { hint="Sample event text" }
-            AlertDialog.Builder(this).setTitle("Simulation").setView(input).setPositiveButton("Preview") { _,_ ->
-                val result=runCatching { Logic(r.actions,Event(Trigger.MANUAL,input.text.toString()),DeviceState(this)::get).preview().joinToString("\n") }.getOrElse { it.message ?: "Invalid logic" }
-                AlertDialog.Builder(this).setTitle("Action path (triggers not tested)").setMessage(result).setPositiveButton("OK",null).show()
+            val fields=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),0,dp(16),0) }
+            val trigger=pick(r.triggers,r.triggers.first(),fields)
+            val input=edit("Sample event text","",fields)
+            val source=edit("Sample sender or app package","",fields)
+            AlertDialog.Builder(this).setTitle("Simulation").setView(fields).setPositiveButton("Preview") { _,_ ->
+                val event=Event(r.triggers[trigger.selectedItemPosition],input.text.toString(),source.text.toString())
+                val state=DeviceState(this)
+                val result=runCatching {
+                    val matches=r.copy(enabled=true).matches(event,state::get)
+                    val path=if(matches) Logic(r.actions,event,state::get).preview().joinToString("\n") else "No actions would run."
+                    "Trigger, trust and conditions: ${if(matches) "PASS" else "BLOCKED"}\n\n$path"
+                }.getOrElse { it.message ?: "Invalid logic" }
+                AlertDialog.Builder(this).setTitle("Dry run · no device actions").setMessage(result).setPositiveButton("OK",null).show()
             }.setNegativeButton("Cancel",null).show()
         } }
         if (old!=null && Store.rules(this).any { it.id==old.id }) {
