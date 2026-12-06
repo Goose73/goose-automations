@@ -120,6 +120,7 @@ object Engine {
     }
     private val active=mutableSetOf<String>()
     fun execute(c: Context, rule: Rule, event: Event=Event(Trigger.MANUAL)) {
+        if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()) { android.os.Handler(android.os.Looper.getMainLooper()).post { execute(c,rule,event) }; return }
         val logic=runCatching { Logic(rule.actions,event) { DeviceState(c).get(it) } }.getOrElse { Store.log(c,"${rule.name}: invalid logic"); return }
         if(!active.add(rule.id)) { Store.log(c,"${rule.name}: already running"); return }
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -129,7 +130,10 @@ object Engine {
                     val output=logic.next() ?: break
                     if(output.step!=null) executeStep(context,rule,output.step)
                     else Store.log(context,rule.name+" · "+output.description)
-                    if(output.delayMs>0) { handler.postDelayed({ advance(context.applicationContext) },output.delayMs); return }
+                    if(output.delayMs>0) { handler.postDelayed({
+                        if(rule.enabled && Store.rules(context).none { it.id==rule.id && it.enabled && it==rule }) { active.remove(rule.id); Store.log(context,"${rule.name}: stopped after rule change") }
+                        else advance(context.applicationContext)
+                    },output.delayMs); return }
                 }
             } catch(e: Exception) { Store.log(context,"${rule.name}: logic stopped") }
             active.remove(rule.id)
