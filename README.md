@@ -21,6 +21,12 @@ I started this project because I wanted an Android automation app that I could u
 - Location entry/exit triggers using locally configured coordinates and radius. Start the separate location monitor after granting precise location permission. Readings are not stored, and location checks stop when the monitor stops.
 - Optional Home, Back and Recents actions via a user-enabled accessibility service. It cannot read screen content or perform gestures. These actions only support local triggers, not SMS or notification rules.
 
+## Updating Goose Automations
+
+Use **Check for updates** in the app to open the official GitHub Releases page. Stable releases use the same private signing key and increasing version codes, so Android can install them over existing signed releases and retain local data. The ordinary CI debug APK is for development only and is not guaranteed to have the same signature between builds.
+
+Before the first signed release, the repository owner must configure signing once using `tools/setup-release-signing.ps1` on a trusted PC, then run **Signed Android release** on main in GitHub Actions. Keep the key and password backed up privately; do not commit or rotate the key. An older debug APK signed by a different certificate may require one final migration: export automations, uninstall the debug APK, install the signed release, then import and reconfigure trusted sources and permissions. Subsequent signed versions install in place.
+
 ## First automation
 
 1. Open the app and grant SMS permission and device admin screen-lock access.
