@@ -21,7 +21,19 @@ class MainActivity: Activity() {
     private data class ActionRow(val row: LinearLayout,val action: Spinner,val value: EditText,val recipient: EditText)
     private val accent = Color.rgb(119,231,187)
     private fun dp(n: Int) = (n*resources.displayMetrics.density).toInt()
-    override fun onCreate(state: Bundle?) { super.onCreate(state); home() }
+    override fun onCreate(state: Bundle?) { super.onCreate(state); home(); if(state==null) shortcutPrompt(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); home(); shortcutPrompt(intent) }
+    private fun shortcutPrompt(intent: Intent) {
+        val id=intent.getStringExtra("goose_manual_rule") ?: return
+        val r=Store.rules(this).firstOrNull { it.id==id && it.enabled && Trigger.MANUAL in it.triggers } ?: return
+        AlertDialog.Builder(this).setTitle(r.name).setMessage("Run this automation now?").setPositiveButton("Run") { _,_ -> if(r.matches(Event(Trigger.MANUAL),DeviceState(this)::get)) Engine.execute(this,r) else Toast.makeText(this,"Conditions not met",Toast.LENGTH_SHORT).show() }.setNegativeButton("Cancel",null).show()
+    }
+    private fun pinRule(r: Rule) {
+        val manager=getSystemService(android.content.pm.ShortcutManager::class.java)
+        if(!manager.isRequestPinShortcutSupported) { Toast.makeText(this,"Launcher does not support pinned shortcuts",Toast.LENGTH_SHORT).show(); return }
+        val info=android.content.pm.ShortcutInfo.Builder(this,r.id).setShortLabel(r.name.take(30)).setIcon(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_manage)).setIntent(Intent(this,MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("goose_manual_rule",r.id)).build()
+        manager.requestPinShortcut(info,null)
+    }
     override fun onResume() { super.onResume() }
     private fun page(title: String) {
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(42),dp(20),dp(32)); setBackgroundColor(Color.rgb(17,23,28)) }
@@ -83,6 +95,7 @@ class MainActivity: Activity() {
                 if(r.matches(Event(Trigger.MANUAL),DeviceState(this)::get)) { Engine.execute(this,r); history() }
                 else Toast.makeText(this,"Automation disabled or conditions not met",Toast.LENGTH_SHORT).show()
             }
+            if(Trigger.MANUAL in r.triggers) button("Add home-screen shortcut",card) { pinRule(r) }
             button("Edit / duplicate / delete",card) { editor(r) }
         }
     }
@@ -162,11 +175,12 @@ class MainActivity: Activity() {
                 appButton.visibility=if(kind in setOf(Action.LAUNCH_APP,Action.APP_INFO)) android.view.View.VISIBLE else android.view.View.GONE
                 contactButton.visibility=if(kind in setOf(Action.DRAFT_SMS,Action.DIAL_NUMBER)) android.view.View.VISIBLE else android.view.View.GONE
                 valueButton.visibility=if(kind in setOf(Action.OPEN_SETTINGS,Action.SET_RINGER_MODE,Action.AUTO_BRIGHTNESS,Action.AUTO_ROTATE,Action.FLASHLIGHT)) android.view.View.VISIBLE else android.view.View.GONE
-                item.value.visibility=if(kind in setOf(Action.LOCK,Action.PLAY_PAUSE,Action.PLAY,Action.PAUSE,Action.NEXT_TRACK,Action.PREVIOUS_TRACK,Action.STOP_MEDIA,Action.HOME,Action.BACK,Action.RECENTS,Action.OPEN_CAMERA,Action.DIAL_NUMBER)) android.view.View.GONE else android.view.View.VISIBLE
+                item.value.visibility=if(kind in setOf(Action.LOCK,Action.PLAY_PAUSE,Action.PLAY,Action.PAUSE,Action.NEXT_TRACK,Action.PREVIOUS_TRACK,Action.STOP_MEDIA,Action.HOME,Action.BACK,Action.RECENTS,Action.OPEN_CAMERA,Action.DIAL_NUMBER,Action.ELSE,Action.END_IF)) android.view.View.GONE else android.view.View.VISIBLE
                 item.value.hint=when(kind) { Action.VOLUME,Action.RING_VOLUME,Action.NOTIFICATION_VOLUME,Action.BRIGHTNESS -> "0–100"; Action.SCREEN_TIMEOUT -> "Seconds (5–120)"; Action.VIBRATE -> "Milliseconds (1–5000)"; Action.AUTO_BRIGHTNESS,Action.AUTO_ROTATE,Action.FLASHLIGHT -> "ON or OFF"; Action.SET_RINGER_MODE -> "NORMAL, VIBRATE or SILENT"; Action.OPEN_SETTINGS -> "WIFI, BLUETOOTH, SOUND, SECURITY…"; Action.OPEN_URL -> "HTTPS URL"; Action.OPEN_MAP -> "Place or address"; Action.LAUNCH_APP,Action.APP_INFO -> "App package name"; else -> "Message text or blank for parameterless blocks" }
             }
             item.action.onItemSelectedListener=object: AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?,v: android.view.View?,position: Int,id: Long) { showFields() }; override fun onNothingSelected(p: AdapterView<*>?) {} }
             showFields()
+            if(a.kind in Logic.kinds) label(when(a.kind) { Action.IF -> "Subject|comparison|value, e.g. BATTERY_PERCENT|AT_MOST|20 or VAR:count|AT_LEAST|3"; Action.WAIT -> "Seconds, 0–30"; Action.SET_VARIABLE -> "name=value"; Action.ADD_NUMBER -> "name=number"; else -> "Branch marker" },13,parent=row)
             button("Remove action",row) { actions.remove(item); actionBox.removeView(row) }
             button("Move up",row) { val index=actions.indexOf(item); if(index>0) { actions.removeAt(index); actions.add(index-1,item); actionBox.removeView(row); actionBox.addView(row,index-1) } }
         }
@@ -177,6 +191,12 @@ class MainActivity: Activity() {
                 val options=Action.entries.filter { it.category==categories[i] }
                 AlertDialog.Builder(this).setTitle(categories[i]).setItems(options.map { it.name.replace('_',' ') }.toTypedArray()) { _,j -> action(Step(options[j])) }.show()
             }.show()
+        }
+        button("+ IF / ELSE group") { action(Step(Action.IF,"BATTERY_PERCENT|AT_MOST|20")); action(Step(Action.ELSE)); action(Step(Action.END_IF)) }
+        button("Insert reusable action group") {
+            val groups=Store.rules(this).filter { it.id!=old?.id }
+            if(groups.isEmpty()) Toast.makeText(this,"Create another automation first",Toast.LENGTH_SHORT).show()
+            else AlertDialog.Builder(this).setTitle("Copy blocks from automation").setItems(groups.map { it.name }.toTypedArray()) { _,i -> groups[i].actions.forEach { action(it.copy(recipient="")) } }.show()
         }
         fun read(): Rule? {
             val ts=selected.toList()
@@ -191,6 +211,13 @@ class MainActivity: Activity() {
             return Rule(old?.id ?: UUID.randomUUID().toString(),name.text.toString(),enabled.isChecked,ts,numbers,conditions.map { Condition(Match.entries[it.match.selectedItemPosition],it.value.text.toString(),Subject.entries[it.subject.selectedItemPosition]) },actions.map { Step(Action.entries[it.action.selectedItemPosition],it.value.text.toString(),it.recipient.text.toString()) },zone,packages)
         }
         button("Save automation") { read()?.let(::update) }
+        button("Simulate (no actions performed)") { read()?.let { r ->
+            val input=EditText(this).apply { hint="Sample event text" }
+            AlertDialog.Builder(this).setTitle("Simulation").setView(input).setPositiveButton("Preview") { _,_ ->
+                val result=runCatching { Logic(r.actions,Event(Trigger.MANUAL,input.text.toString()),DeviceState(this)::get).preview().joinToString("\n") }.getOrElse { it.message ?: "Invalid logic" }
+                AlertDialog.Builder(this).setTitle("Action path (triggers not tested)").setMessage(result).setPositiveButton("OK",null).show()
+            }.setNegativeButton("Cancel",null).show()
+        } }
         if (old!=null && Store.rules(this).any { it.id==old.id }) {
             button("Run actions now (manual test)") { read()?.let { r -> AlertDialog.Builder(this).setMessage("Run these actions now?").setPositiveButton("Run") { _,_ -> Engine.execute(this,r); history() }.setNegativeButton("Cancel",null).show() } }
             button("Duplicate") { read()?.let { update(it.copy(id=UUID.randomUUID().toString(),name=it.name+" (copy)",enabled=false)) } }
